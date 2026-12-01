@@ -1,0 +1,33 @@
+/* 配色とサイズのトークン（シャーレの清潔感をイメージしたオリジナル配色） */
+:root {
+  /* プライマリ（背景・装飾用のシアン。文字色には濃い --c-primary-ink を使う） */
+  --c-primary: #12b6f0;
+  --c-primary-soft: #d6f1fc;
+  --c-primary-ink: #075f8c;
+  /* 本文のネイビーと背景のアイスホワイト */
+  --c-ink: #1b2a44;
+  --c-ink-muted: #4a5a75;
+  --c-bg: #f5fafe;
+  --c-surface: #ffffff;
+  --c-line: #cfdeec;
+  --c-line-strong: #9fb8cf;
+  /* アクセント（効果特大のゴールド） */
+  --c-gold: #f5c518;
+  --c-gold-soft: #fff4c7;
+  --c-danger: #b42318;
+  --c-keep: #075f8c;
+  --c-ok: #3b6b2e;
+
+  /* 反応段階の色（文字はすべてネイビーで AA 以上のコントラストを確保） */
+  --c-level-0: #e3e8ef;
+  --c-level-1: #cdebfa;
+  --c-level-2: #12b6f0;
+  --c-level-3: #f5c518;
+
+  --radius: 10px;
+  --radius-small: 6px;
+  --shadow: 0 2px 10px rgb(27 42 68 / 8%);
+  --skew: -12deg;
+  --font: 'Noto Sans JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Yu Gothic', 'Meiryo',
+    system-ui, sans-serif;
+}

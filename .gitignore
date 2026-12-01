@@ -1,0 +1,24 @@
+# Dependencies and build outputs
+node_modules/
+dist/
+.cache/
+public/schaledb/
+sync-report.json
+*.local
+.env*
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+
+# AI agent files (public repo: never commit)
+.claude/
+.agents/
+.codex/
+.gemini/
+.agent/
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+GEMINI.md
+.mcp.json

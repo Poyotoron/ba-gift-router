@@ -1,0 +1,152 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force_deploy:
+        type: boolean
+        default: true
+        description: "Deploy even if data unchanged"
+      revalidate_images:
+        type: boolean
+        default: false
+        description: "Revalidate cached images via conditional GET"
+  schedule:
+    - cron: '0 19 * * *' # 毎日 04:00 JST
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.decide.outputs.deploy }}
+    env:
+      BASELINE_URL: https://ghp.maaaaa.net/ba-gift-router/schaledb/version.json
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Restore SchaleDB cache
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/schaledb
+          # 完全一致するキーはないため、restore-keys で常に最新のキャッシュを復元する
+          key: schaledb-v1-none
+          restore-keys: schaledb-v1-
+
+      - name: Sync SchaleDB data
+        id: sync
+        env:
+          # 手動実行で指定したときだけ、キャッシュ済み画像も条件付き GET で確かめる（定期実行では行わない）
+          REVALIDATE_IMAGES: ${{ github.event_name == 'workflow_dispatch' && inputs.revalidate_images }}
+        run: |
+          extra=""
+          if [ "$REVALIDATE_IMAGES" = "true" ]; then
+            extra="--revalidate-images"
+          fi
+          npm run sync -- --baseline-url "$BASELINE_URL" --report sync-report.json --github-output $extra
+
+      - name: Save SchaleDB cache
+        # キャッシュの中身が変わったとき（またはキャッシュ消失後の再取得時）だけ保存する
+        if: steps.sync.outcome == 'success' && steps.restore.outputs.cache-matched-key != format('schaledb-v1-{0}', steps.sync.outputs.cache_key_hash)
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/schaledb
+          key: schaledb-v1-${{ steps.sync.outputs.cache_key_hash }}
+
+      - name: Decide whether to deploy
+        id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_DEPLOY: ${{ inputs.force_deploy }}
+          CHANGED: ${{ steps.sync.outputs.changed }}
+        run: |
+          deploy=false
+          reason="no SchaleDB changes"
+          if [ "$EVENT_NAME" = "push" ]; then
+            deploy=true; reason="push"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$FORCE_DEPLOY" = "true" ]; then
+            deploy=true; reason="workflow_dispatch (force_deploy)"
+          elif [ "$CHANGED" = "true" ]; then
+            deploy=true; reason="SchaleDB data changed"
+          fi
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+          {
+            echo "## SchaleDB sync"
+            echo ""
+            echo "- event: \`$EVENT_NAME\`"
+            echo "- deploy: **$deploy** ($reason)"
+            if [ -f sync-report.json ]; then
+              node -e '
+                const r = require("./sync-report.json");
+                const c = r.counts;
+                console.log(`- changeReason: \`${r.changeReason}\` (changed: ${r.changed})`);
+                console.log(`- contentHash: \`${r.contentHash}\``);
+                console.log(`- baselineHash: \`${r.baselineHash}\``);
+                console.log(`- cacheKeyHash: \`${r.cacheKeyHash}\` (coldCache: ${r.coldCache})`);
+                console.log(`- JSON: ${c.jsonNotModified} not modified, ${c.jsonUpdated} downloaded, ${c.jsonFailed} failed`);
+                console.log(`- images: ${c.imagesSkipped} not modified, ${c.imagesDownloaded} downloaded, ${c.imagesFailed} failed`);
+              '
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Skip notice
+        if: steps.decide.outputs.deploy != 'true'
+        run: echo "No SchaleDB changes; skipped build & deploy"
+
+      - name: Typecheck
+        if: steps.decide.outputs.deploy == 'true'
+        run: npm run typecheck
+
+      - name: Test
+        if: steps.decide.outputs.deploy == 'true'
+        run: npm test
+
+      - name: Build
+        if: steps.decide.outputs.deploy == 'true'
+        env:
+          BASE_PATH: /ba-gift-router/
+        run: npm run build:nosync
+
+      - name: Configure Pages
+        if: steps.decide.outputs.deploy == 'true'
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        if: steps.decide.outputs.deploy == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
