@@ -1,14 +1,17 @@
 // ドメインロジックのテスト用の小さなデータセット
 
+import { toKanaKey } from '../data/kana.ts';
 import type { Dataset, Gift, Student } from '../data/types.ts';
-import type { RankedOshi } from './tailorMade.ts';
+import type { RankedOshi } from './oshiFavor.ts';
+import type { Tier } from './priority.ts';
 
 export const COMMON_TAGS = ['BC', 'Bc', 'ew'];
 
 export function student(id: number, favorTags: string[], favorUniqueTags: string[] = [], extra: Partial<Student> = {}): Student {
+  const name = extra.name ?? `生徒${id}`;
   return {
     id,
-    name: `生徒${id}`,
+    name,
     pathName: `s${id}`,
     school: 'Gehenna',
     club: 'Club',
@@ -16,8 +19,10 @@ export function student(id: number, favorTags: string[], favorUniqueTags: string
     released: true,
     favorTags,
     favorUniqueTags,
-    searchKeys: [`生徒${id}`],
+    searchKeys: [name],
     icon: `images/student/icon/${id}.webp`,
+    defaultOrder: id,
+    sortKey: toKanaKey(name),
     ...extra,
   };
 }
@@ -64,6 +69,12 @@ export const fixtureDataset: Dataset = {
   generatedAt: '2026-01-01T00:00:00.000Z',
 };
 
+/** 並び順どおりにランクを付けた推し（ティアはすべて「中」） */
 export function ranked(...students: Student[]): RankedOshi[] {
-  return students.map((s, rank) => ({ student: s, rank }));
+  return students.map((s, rank) => ({ student: s, rank, tier: 'mid' }));
+}
+
+/** ティアを指定した推し（並び順どおりにランクを付ける） */
+export function rankedWithTiers(...entries: Array<[Student, Tier]>): RankedOshi[] {
+  return entries.map(([s, tier], rank) => ({ student: s, rank, tier }));
 }

@@ -23,6 +23,14 @@ export function schoolLabel(key: string): string {
   return SCHOOL_LABELS[key] ?? key;
 }
 
+/** 表示と絞り込みでは「その他」にまとめる学園（コラボ生徒の学園） */
+const GROUPED_INTO_ETC = new Set(['Tokiwadai', 'Sakugawa']);
+
+/** 表示と絞り込みに使う学園キー。コラボ生徒の学園は ETC（その他）にまとめる */
+export function schoolGroup(key: string): string {
+  return GROUPED_INTO_ETC.has(key) ? 'ETC' : key;
+}
+
 /** 学園の並び順（未知の学園は末尾にキー順で並べる） */
 export function schoolOrder(keys: Iterable<string>): string[] {
   const known = Object.keys(SCHOOL_LABELS);

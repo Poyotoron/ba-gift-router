@@ -95,6 +95,13 @@ describe('ConfirmImportDialog', () => {
     expect(document.activeElement).toBe(confirm);
   });
 
+  it('復元内容として SR / SSR のルールを示し、未実装の生徒の行は出さない', () => {
+    const { dialog } = setup();
+    expect(dialog.textContent).toContain('SR の贈り物効果大以上・好感度重視');
+    expect(dialog.textContent).toContain('SSR の贈り物すべてキープ・効果大以上・好感度重視');
+    expect(dialog.textContent).not.toContain('未実装');
+  });
+
   it('Escape で閉じ、開く前にフォーカスしていた要素に戻す', () => {
     const { opener } = setup();
     act(() => {

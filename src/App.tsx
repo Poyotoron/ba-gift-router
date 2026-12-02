@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { BrandMark } from './components/BrandMark.tsx';
 import { ConfirmImportDialog } from './components/ConfirmImportDialog.tsx';
 import { Footer } from './components/Footer.tsx';
 import { Notices } from './components/Notices.tsx';
@@ -64,9 +65,8 @@ function Shell() {
       <header className="header">
         <div className="header__inner">
           <h1 className="brand">
-            <span className="brand__mark" aria-hidden="true" />
+            <BrandMark />
             BA Gift Router
-            <span className="brand__sub">贈り物の振り分け</span>
           </h1>
           <SettingsBar />
         </div>
@@ -159,6 +159,7 @@ function Content({ dataset }: { dataset: Dataset }) {
           tailor={derived.tailor}
           settings={state.app.settings}
           studentsById={derived.studentsById}
+          oshiById={derived.oshiById}
           onGoToOshi={() => setSetting('activeTab', 'oshi')}
         />
       );

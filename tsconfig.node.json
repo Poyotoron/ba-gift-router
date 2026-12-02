@@ -16,5 +16,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts", "scripts", "src/data/types.ts"]
+  "include": ["vite.config.ts", "scripts", "src/data/types.ts", "src/data/kana.ts"]
 }

@@ -2,15 +2,17 @@
 
 import { useMemo, useState } from 'react';
 import type { Student } from '../data/types.ts';
+import { sortGifts, type SortableGift } from '../domain/giftSort.ts';
+import type { OshiFavor } from '../domain/oshiFavor.ts';
 import type { ResolvedOshi } from '../domain/priority.ts';
-import { groupByAssignee, STRATEGY_LABELS, type RouteResult } from '../domain/routing.ts';
-import type { OshiFavor } from '../domain/tailorMade.ts';
+import { groupByAssignee, strategyText, type RouteResult } from '../domain/routing.ts';
 import type { Settings } from '../state/migrate.ts';
+import { GiftSortSelect } from './GiftSortSelect.tsx';
 import { GiftIcon, StudentIcon } from './Icons.tsx';
 import { LevelBadge, TierChip } from './LevelBadge.tsx';
+import { UnassignedStatus } from './UnassignedStatus.tsx';
 
 type ViewMode = 'gift' | 'student';
-type SortKey = 'default' | 'gift' | 'assignee';
 
 interface Props {
   routes: RouteResult[];
@@ -19,45 +21,23 @@ interface Props {
   oshiById: Map<number, ResolvedOshi<Student>>;
 }
 
-const STATUS_TEXT: Record<Exclude<RouteResult['status'], 'assigned'>, string> = {
-  toTailor: 'テイラーメイドへ',
-  anyone: '誰に渡しても同じ',
-  noneQualified: 'しきい値以上の推しなし',
-  noOshi: '推しが未選択',
-};
-
-/** 配布先がない贈り物の状態と、参考になる推し（推しの中で最大の好感度）を表示する。贈り物基準・生徒基準で共通 */
-function UnassignedStatus({ route, studentsById }: { route: RouteResult; studentsById: Map<number, Student> }) {
-  const text = STATUS_TEXT[route.status as keyof typeof STATUS_TEXT];
-  const ref = route.reference;
-  return (
-    <span className="status">
-      <strong className={`status__text status__text--${route.status}`}>{text}</strong>
-      {ref && route.status !== 'noOshi' && (
-        <span className="status__ref">
-          参考: {studentsById.get(ref.studentId)?.name ?? ref.studentId} +{ref.favor}
-        </span>
-      )}
-    </span>
-  );
-}
+const routeSortable = (r: RouteResult): SortableGift => ({ gift: r.gift, assigneeRank: r.assignee?.rank ?? null });
 
 export function RoutingTable({ routes, settings, studentsById, oshiById }: Props) {
   const [mode, setMode] = useState<ViewMode>('gift');
-  const [sortKey, setSortKey] = useState<SortKey>('default');
+  const sort = settings.giftSort;
 
-  const sorted = useMemo(() => {
-    const list = [...routes];
-    if (sortKey === 'gift') list.sort((a, b) => a.gift.name.localeCompare(b.gift.name, 'ja'));
-    if (sortKey === 'assignee') {
-      const rankOf = (r: RouteResult) => r.assignee?.rank ?? Number.MAX_SAFE_INTEGER;
-      list.sort((a, b) => rankOf(a) - rankOf(b) || a.gift.id - b.gift.id);
-    }
-    return list;
-  }, [routes, sortKey]);
-
-  const grouped = useMemo(() => groupByAssignee(routes), [routes]);
-  const unassigned = routes.filter((r) => !r.assignee);
+  const sorted = useMemo(() => sortGifts(routes, sort, routeSortable), [routes, sort]);
+  // 生徒カードの並び（ランク順）は変えず、カード内の贈り物だけを並べ替える
+  const grouped = useMemo(
+    () =>
+      groupByAssignee(routes).map((g) => ({
+        ...g,
+        gifts: sortGifts(g.gifts, sort, (x) => ({ gift: x.gift, assigneeRank: g.rank })),
+      })),
+    [routes, sort],
+  );
+  const unassigned = useMemo(() => sorted.filter((r) => !r.assignee), [sorted]);
 
   const person = (o: OshiFavor, size = 36) => {
     const s = studentsById.get(o.studentId);
@@ -83,17 +63,10 @@ export function RoutingTable({ routes, settings, studentsById, oshiById }: Props
             生徒基準
           </button>
         </div>
-        {mode === 'gift' && (
-          <label className="field field--inline">
-            <span className="field__label">並び順</span>
-            <select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)}>
-              <option value="default">ID 順</option>
-              <option value="gift">贈り物名</option>
-              <option value="assignee">配布先（推しの優先度順）</option>
-            </select>
-          </label>
-        )}
-        <span className="routing__strategy">配布方針: {STRATEGY_LABELS[settings.strategy]}</span>
+        <GiftSortSelect />
+        <span className="routing__strategy">
+          配布方針: SR {strategyText(settings.sr)}／SSR {strategyText(settings.ssr)}
+        </span>
       </div>
 
       {mode === 'gift' ? (

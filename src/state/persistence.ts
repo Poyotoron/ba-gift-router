@@ -155,11 +155,6 @@ export function parseStored(raw: string | null): { ok: true; value: unknown } | 
   }
 }
 
-function readVersion(value: unknown): unknown {
-  if (typeof value !== 'object' || value === null || !Object.hasOwn(value, 'schemaVersion')) return undefined;
-  return (value as { schemaVersion?: unknown }).schemaVersion;
-}
-
 /** 起動時の読み込み。localStorage には書き込まない */
 export function loadState(storage: StorageLike | null): LoadResult {
   if (!storage) {
@@ -184,9 +179,8 @@ export function loadState(storage: StorageLike | null): LoadResult {
     };
   }
   const result = migrateState(parsed.value);
-  const rawVersion = readVersion(parsed.value);
-  const migrated = typeof rawVersion === 'number' && rawVersion < result.preserved.schemaVersion;
-  return { ...result, storageAvailable: true, guard: { corruptRaw: null, snapshotPrev: migrated }, prevRestore: null };
+  // 移行したデータを初めて上書きする前に、移行前の生データを :prev へ退避する
+  return { ...result, storageAvailable: true, guard: { corruptRaw: null, snapshotPrev: result.migrated }, prevRestore: null };
 }
 
 /** 保存する。失敗した場合は false を返す */

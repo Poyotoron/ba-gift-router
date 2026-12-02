@@ -1,5 +1,6 @@
 // 生の SchaleDB JSON をアプリ用データセットに変換する純粋関数
 
+import { isKanaKey, toKanaKey } from '../../src/data/kana.ts';
 import type { Dataset, Gift, Rarity, Student } from '../../src/data/types.ts';
 import { FALLBACK_COMMON_FAVOR_TAGS, SCHALEDB_ORIGIN, itemIconPath, studentIconPath } from './endpoints.ts';
 
@@ -106,12 +107,44 @@ function hasReleaseFlag(raw: RawRecord): boolean {
   return Array.isArray(released) || typeof released === 'boolean';
 }
 
-function normalizeStudent(raw: RawRecord): Student | null {
+/**
+ * 名前順のキーを作る。
+ * - 表示名が「姓＋名」なら姓の読み＋名の読み（例: 御坂美琴 → みさかみこと）
+ * - 表示名が名で始まるなら名の読み（例: ホシノ（水着） → ほしの、シロコ＊テラー → しろこ）
+ * - どちらでもなければ表示名そのもの
+ * 名の読みが空のときは名をそのまま読みとして使う（多くの生徒は名がカタカナ）
+ */
+export function studentSortKey(raw: RawRecord): string {
+  const base = str(own(raw, 'Name'))
+    .replace(/（[^）]*）$/, '')
+    .trim();
+  const family = str(own(raw, 'FamilyName')).trim();
+  const personal = str(own(raw, 'PersonalName')).trim();
+  const familyRuby = str(own(raw, 'FamilyNameRuby')).trim();
+  const personalRuby = str(own(raw, 'PersonalNameRuby')).trim();
+  const personalReading = personalRuby || personal;
+  if (family && personal && base === family + personal) return toKanaKey((familyRuby || family) + personalReading);
+  if (personal && base.startsWith(personal)) return toKanaKey(personalReading);
+  return toKanaKey(base);
+}
+
+function normalizeStudent(raw: RawRecord, warnings: string[]): Student | null {
   const id = own(raw, 'Id');
   const name = own(raw, 'Name');
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0 || !isNonEmptyString(name)) return null;
   if (!hasReleaseFlag(raw)) return null;
   if (!Array.isArray(own(raw, 'FavorItemTags')) && !Array.isArray(own(raw, 'FavorItemUniqueTags'))) return null;
+  const rawOrder = own(raw, 'DefaultOrder');
+  let defaultOrder = Number.MAX_SAFE_INTEGER;
+  if (typeof rawOrder === 'number' && Number.isSafeInteger(rawOrder)) {
+    defaultOrder = rawOrder;
+  } else {
+    warnings.push(`生徒の DefaultOrder を読み取れないため、末尾に並べます: Id=${id}`);
+  }
+  const sortKey = studentSortKey(raw);
+  if (!isKanaKey(sortKey)) {
+    warnings.push(`名前順のキーにかな以外の文字が含まれます: Id=${id} (${sortKey})`);
+  }
   const searchKeys = uniqueSorted([
     name,
     str(raw.FamilyName),
@@ -133,6 +166,8 @@ function normalizeStudent(raw: RawRecord): Student | null {
     favorUniqueTags: stringArray(raw.FavorItemUniqueTags),
     searchKeys,
     icon: studentIconPath(id),
+    defaultOrder,
+    sortKey,
   };
 }
 
@@ -175,7 +210,7 @@ export function normalizeStudents(raw: unknown): { students: Student[]; warnings
     // StyleId が 1 以上のものは同じ生徒の別スタイル（武器形態違いなど）なので除く
     const styleId = own(record, 'StyleId');
     if (typeof styleId === 'number' && styleId > 0) continue;
-    const student = normalizeStudent(record);
+    const student = normalizeStudent(record, warnings);
     if (student) students.push(student);
     else warnings.push(`生徒データを読み取れませんでした: Id=${String(own(record, 'Id'))}`);
   }

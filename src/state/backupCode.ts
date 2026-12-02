@@ -1,6 +1,7 @@
 // バックアップコード（BAGR1.）と URL ハッシュ #restore= からの復元
 //
-// コードは "BAGR1." に、tiers と settings だけのコンパクトな JSON を base64url にしたものを続けた文字列。
+// コードは "BAGR1." に、schemaVersion と tiers と settings だけのコンパクトな JSON を base64url にしたものを続けた文字列。
+// 接頭辞の "1" はコードの形式を表し、保存データのバージョンとは別に扱う。
 // 復元は必ずユーザーの確認を経てから適用する（ここでは検証までを行い、適用はしない）。
 
 import { CURRENT_SCHEMA_VERSION, migrateState, type AppState, type MigrateResult } from './migrate.ts';
@@ -25,7 +26,10 @@ function fromBase64Url(code: string): string {
 }
 
 export function encodeBackupCode(state: AppState): string {
-  return BACKUP_CODE_PREFIX + toBase64Url(JSON.stringify({ tiers: state.tiers, settings: state.settings }));
+  return (
+    BACKUP_CODE_PREFIX +
+    toBase64Url(JSON.stringify({ schemaVersion: CURRENT_SCHEMA_VERSION, tiers: state.tiers, settings: state.settings }))
+  );
 }
 
 export type DecodeResult = { ok: true; result: MigrateResult } | { ok: false; error: string };
@@ -52,7 +56,10 @@ export function decodeBackupCode(input: string): DecodeResult {
   if (tiers === undefined && settings === undefined) {
     return { ok: false, error: 'バックアップコードに推しや設定が含まれていません' };
   }
-  return { ok: true, result: migrateState({ schemaVersion: CURRENT_SCHEMA_VERSION, tiers, settings }) };
+  // バージョンを書いていない古いコードは、すべてバージョン 1 の設定を持つ
+  const rawVersion = Object.hasOwn(record, 'schemaVersion') ? record.schemaVersion : undefined;
+  const schemaVersion = typeof rawVersion === 'number' && Number.isInteger(rawVersion) && rawVersion >= 1 ? rawVersion : 1;
+  return { ok: true, result: migrateState({ schemaVersion, tiers, settings }) };
 }
 
 /** URL ハッシュから復元用コードを取り出す。該当しなければ null */

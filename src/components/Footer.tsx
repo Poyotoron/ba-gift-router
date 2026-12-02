@@ -1,7 +1,19 @@
+const DATE_FORMAT = new Intl.DateTimeFormat('ja-JP', {
+  timeZone: 'Asia/Tokyo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/** データ取得日を日本時間の日付（YYYY/MM/DD）にする。読めない値なら null */
+export function formatFetchedDate(iso: string | undefined): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? null : DATE_FORMAT.format(date);
+}
+
 export function Footer({ generatedAt }: { generatedAt?: string }) {
-  const formatted = generatedAt
-    ? new Date(generatedAt).toLocaleString('ja-JP', { dateStyle: 'medium', timeStyle: 'short' })
-    : null;
+  const formatted = formatFetchedDate(generatedAt);
   return (
     <footer className="footer">
       <p>
@@ -9,10 +21,9 @@ export function Footer({ generatedAt }: { generatedAt?: string }) {
         <a href="https://schaledb.com/" target="_blank" rel="noopener noreferrer">
           SchaleDB
         </a>
-        {formatted && <span>（データ取得日時: {formatted}）</span>}
+        {formatted && <span>（データ取得日: {formatted}）</span>}
       </p>
-      <p>Blue Archive © NEXON Games / Yostar</p>
-      <p>このサイトは非公式のファンツールです。ゲームの運営会社とは関係ありません。</p>
+      <p>このサイトは非公式のファンツールです。</p>
     </footer>
   );
 }

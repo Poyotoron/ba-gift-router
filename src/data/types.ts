@@ -19,6 +19,10 @@ export interface Student {
   searchKeys: string[];
   /** schaledb/ からの相対パス（例: images/student/icon/10000.webp） */
   icon: string;
+  /** SchaleDB の DefaultOrder（実装順。0 始まり） */
+  defaultOrder: number;
+  /** 名前順の並べ替えに使う読み（ひらがな）。同じ生徒の別衣装は同じ値になる */
+  sortKey: string;
 }
 
 export interface Gift {

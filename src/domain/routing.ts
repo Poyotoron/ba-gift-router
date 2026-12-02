@@ -2,18 +2,74 @@
 //
 // 配布しきい値はキープしきい値と常に同じ値を使う。これにより
 // 「キープされる贈り物 ⇔ 配布先が決まる贈り物」が成り立つ。
+// SR と SSR はそれぞれのルール（しきい値・配布方針）で計算する。
 
 import type { Gift } from '../data/types.ts';
 import { baselineLevel } from './favor.ts';
-import { compareFavorFirst, evaluateOshi, THRESHOLD_LEVEL, type KeepThreshold, type OshiFavor, type RankedOshi } from './tailorMade.ts';
+import {
+  compareFavorFirst,
+  comparePriorityFirst,
+  evaluateOshi,
+  THRESHOLD_LABELS,
+  THRESHOLD_LEVEL,
+  type KeepThreshold,
+  type OshiFavor,
+  type RankedOshi,
+} from './oshiFavor.ts';
+import { TIERS, type Tier } from './priority.ts';
 
-/** favorFirst: 好感度の大きい順、priorityFirst: 推しの優先度順 */
-export type Strategy = 'favorFirst' | 'priorityFirst';
+/**
+ * favorFirst: 好感度の大きい順
+ * priorityFirst: 推しの優先度順
+ * tierSplit: 境界のティアまでは好感度の大きい順、それより下のティアは優先度順（上のティアを常に優先）
+ */
+export type Strategy = 'favorFirst' | 'priorityFirst' | 'tierSplit';
 
 export const STRATEGY_LABELS: Record<Strategy, string> = {
-  favorFirst: '好感度優先',
-  priorityFirst: '推し優先度優先',
+  favorFirst: '好感度重視',
+  priorityFirst: '推し重視',
+  tierSplit: 'ティア別',
 };
+
+/** ティア別で好感度重視にする最も下のティア */
+export type TierSplitBoundary = Exclude<Tier, 'low'>;
+
+export const TIER_SPLIT_BOUNDARIES: readonly TierSplitBoundary[] = ['top', 'high', 'mid'];
+
+export const TIER_SPLIT_LABELS: Record<TierSplitBoundary, string> = {
+  top: '最優先のみ',
+  high: '最優先〜高',
+  mid: '最優先〜中',
+};
+
+/** 要約で使う短い表記 */
+const TIER_SPLIT_SHORT: Record<TierSplitBoundary, string> = {
+  top: '最優先のみ',
+  high: '高まで',
+  mid: '中まで',
+};
+
+export interface RarityRule {
+  strategy: Strategy;
+  tierSplitBoundary: TierSplitBoundary;
+  keepThreshold: KeepThreshold;
+}
+
+export interface RoutingRules {
+  sr: RarityRule;
+  ssr: RarityRule;
+}
+
+/** 「好感度重視」「ティア別（高まで）」のような方針の表記 */
+export function strategyText(rule: Pick<RarityRule, 'strategy' | 'tierSplitBoundary'>): string {
+  const label = STRATEGY_LABELS[rule.strategy];
+  return rule.strategy === 'tierSplit' ? `${label}（${TIER_SPLIT_SHORT[rule.tierSplitBoundary]}）` : label;
+}
+
+/** 「効果大以上・好感度重視」のようなルールの要約 */
+export function ruleText(rule: RarityRule): string {
+  return `${THRESHOLD_LABELS[rule.keepThreshold]}・${strategyText(rule)}`;
+}
 
 export const MAX_RUNNERS_UP = 3;
 
@@ -31,36 +87,47 @@ export interface RouteResult {
   status: RouteStatus;
   assignee: OshiFavor | null;
   runnersUp: OshiFavor[];
+  /** しきい値以上の推し全員（配布方針の順。先頭が assignee） */
+  candidates: OshiFavor[];
+  /** 推し全員（好感度の降順） */
+  all: OshiFavor[];
   /** 配布先がないときに参考として示す、推しの中で最大の好感度の推し */
   reference: OshiFavor | null;
 }
 
-export interface RoutingSettings {
-  keepThreshold: KeepThreshold;
-  strategy: Strategy;
+/** しきい値以上の候補を配布方針の順に並べる */
+export function orderCandidates(qualified: readonly OshiFavor[], rule: Pick<RarityRule, 'strategy' | 'tierSplitBoundary'>): OshiFavor[] {
+  switch (rule.strategy) {
+    case 'favorFirst':
+      return [...qualified].sort(compareFavorFirst);
+    case 'priorityFirst':
+      return [...qualified].sort(comparePriorityFirst);
+    case 'tierSplit': {
+      const boundary = TIERS.indexOf(rule.tierSplitBoundary);
+      const upper = qualified.filter((o) => TIERS.indexOf(o.tier) <= boundary).sort(compareFavorFirst);
+      const lower = qualified.filter((o) => TIERS.indexOf(o.tier) > boundary).sort(comparePriorityFirst);
+      return [...upper, ...lower];
+    }
+  }
 }
 
-function comparePriorityFirst(a: OshiFavor, b: OshiFavor): number {
-  return a.rank - b.rank;
+export function ruleFor(gift: Gift, rules: RoutingRules): RarityRule {
+  return gift.rarity === 'SR' ? rules.sr : rules.ssr;
 }
 
-export function routeGift(
-  gift: Gift,
-  oshi: readonly RankedOshi[],
-  commonTags: readonly string[],
-  settings: RoutingSettings,
-): RouteResult {
+export function routeGift(gift: Gift, oshi: readonly RankedOshi[], commonTags: readonly string[], rule: RarityRule): RouteResult {
   if (oshi.length === 0) {
     // 推しがいなければ SR はすべてテイラーメイドへ回せる。SSR は推しの選択を促す
     const status: RouteStatus = gift.rarity === 'SR' ? 'toTailor' : 'noOshi';
-    return { gift, status, assignee: null, runnersUp: [], reference: null };
+    return { gift, status, assignee: null, runnersUp: [], candidates: [], all: [], reference: null };
   }
-  const minLevel = THRESHOLD_LEVEL[settings.keepThreshold];
+  const minLevel = THRESHOLD_LEVEL[rule.keepThreshold];
   const all = evaluateOshi(gift, oshi, commonTags);
   const reference = all[0] ?? null;
-  const candidates = all
-    .filter((o) => o.level >= minLevel)
-    .sort(settings.strategy === 'favorFirst' ? compareFavorFirst : comparePriorityFirst);
+  const candidates = orderCandidates(
+    all.filter((o) => o.level >= minLevel),
+    rule,
+  );
 
   if (candidates.length > 0) {
     return {
@@ -68,6 +135,8 @@ export function routeGift(
       status: 'assigned',
       assignee: candidates[0]!,
       runnersUp: candidates.slice(1, 1 + MAX_RUNNERS_UP),
+      candidates,
+      all,
       reference,
     };
   }
@@ -78,16 +147,16 @@ export function routeGift(
     const base = baselineLevel(gift, commonTags);
     status = all.every((o) => o.level <= base) ? 'anyone' : 'noneQualified';
   }
-  return { gift, status, assignee: null, runnersUp: [], reference };
+  return { gift, status, assignee: null, runnersUp: [], candidates, all, reference };
 }
 
 export function routeGifts(
   gifts: readonly Gift[],
   oshi: readonly RankedOshi[],
   commonTags: readonly string[],
-  settings: RoutingSettings,
+  rules: RoutingRules,
 ): RouteResult[] {
-  return gifts.map((gift) => routeGift(gift, oshi, commonTags, settings));
+  return gifts.map((gift) => routeGift(gift, oshi, commonTags, ruleFor(gift, rules)));
 }
 
 export interface StudentAssignment {

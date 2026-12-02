@@ -28,7 +28,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const otherTab = JSON.stringify({ app: 'ba-gift-router', schemaVersion: 1, tiers: { top: [42], high: [], mid: [], low: [] } });
+const otherTab = JSON.stringify({ app: 'ba-gift-router', schemaVersion: 2, tiers: { top: [42], high: [], mid: [], low: [] } });
 
 describe('StoreProvider', () => {
   it('ローカルで編集したあとに別タブの変更を受け取っても、それを書き戻さない', () => {
@@ -202,7 +202,7 @@ describe('同じバッチでの別タブ反映', () => {
       </StoreProvider>,
     );
     const v0 = captured!.state.tiersVersion;
-    act(() => captured!.setSetting('keepThreshold', 'xl'));
+    act(() => captured!.setRule('sr', 'keepThreshold', 'xl'));
     expect(captured!.state.tiersVersion).toBe(v0);
     act(() => captured!.edit((s) => ({ ...s, tiers: addStudent(s.tiers, 1, 'top') })));
     expect(captured!.state.tiersVersion).toBe(v0 + 1);
@@ -210,6 +210,120 @@ describe('同じバッチでの別タブ反映', () => {
       window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEY, newValue: otherTab }));
     });
     expect(captured!.state.tiersVersion).toBe(v0 + 2);
+  });
+});
+
+describe('別タブからの古いバージョンのデータ', () => {
+  it('反映したあとのローカル編集で、移行前の生データを :prev へ退避してから上書きする', () => {
+    const storage = createMemoryStorage();
+    storage.setItem(STORAGE_KEY, JSON.stringify({ app: 'ba-gift-router', schemaVersion: 2, tiers: { top: [1] } }));
+    render(
+      <StoreProvider storage={storage}>
+        <Capture />
+      </StoreProvider>,
+    );
+
+    // 古いバージョンのアプリを開いた別タブが、バージョンなしのデータを書き込んだ
+    const legacy = JSON.stringify({ tiers: { top: [42], high: [], mid: [], low: [] }, settings: { keepThreshold: 'xl', showUnreleased: true } });
+    storage.setItem(STORAGE_KEY, legacy);
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEY, newValue: legacy }));
+    });
+    expect(captured!.state.app.tiers.top).toEqual([42]);
+    expect(captured!.state.app.settings.sr.keepThreshold).toBe('xl');
+    expect(storage.getItem(PREV_KEY)).toBeNull();
+
+    act(() => captured!.setSetting('activeTab', 'routing'));
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(storage.getItem(PREV_KEY)).toBe(legacy);
+    const saved = JSON.parse(storage.getItem(STORAGE_KEY)!);
+    expect(saved.schemaVersion).toBe(2);
+    expect(saved.settings.activeTab).toBe('routing');
+    expect(saved.settings.sr.keepThreshold).toBe('xl');
+    expect(saved.settings.showUnreleased).toBeUndefined();
+  });
+
+  it('古いデータのあとに別タブが移行・保存した現在のバージョンを受け取ったら、別タブが作った :prev を上書きしない', () => {
+    const storage = createMemoryStorage();
+    storage.setItem(STORAGE_KEY, JSON.stringify({ app: 'ba-gift-router', schemaVersion: 2, tiers: { top: [1] } }));
+    render(
+      <StoreProvider storage={storage}>
+        <Capture />
+      </StoreProvider>,
+    );
+
+    // 1. 別タブが古いバージョンのデータを書き込んだ
+    const legacy = JSON.stringify({ tiers: { top: [42], high: [], mid: [], low: [] }, settings: { keepThreshold: 'xl' } });
+    storage.setItem(STORAGE_KEY, legacy);
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEY, newValue: legacy }));
+    });
+
+    // 2. さらに別のタブがそれを移行し、:prev に退避してから現在のバージョンで保存した
+    const migrated = JSON.stringify({ app: 'ba-gift-router', schemaVersion: 2, tiers: { top: [42, 9], high: [], mid: [], low: [] } });
+    storage.setItem(PREV_KEY, legacy);
+    storage.setItem(STORAGE_KEY, migrated);
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEY, newValue: migrated }));
+    });
+
+    // 3. このタブで編集して保存しても、:prev は古いデータのまま残る
+    act(() => captured!.setSetting('activeTab', 'routing'));
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(storage.getItem(PREV_KEY)).toBe(legacy);
+    const saved = JSON.parse(storage.getItem(STORAGE_KEY)!);
+    expect(saved.tiers.top).toEqual([42, 9]);
+    expect(saved.settings.activeTab).toBe('routing');
+  });
+
+  it('同じバージョンのデータを反映しただけなら :prev へは退避しない', () => {
+    const storage = createMemoryStorage();
+    render(
+      <StoreProvider storage={storage}>
+        <Capture />
+      </StoreProvider>,
+    );
+    const current = JSON.stringify({ app: 'ba-gift-router', schemaVersion: 2, tiers: { top: [7] } });
+    storage.setItem(STORAGE_KEY, current);
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEY, newValue: current }));
+    });
+    act(() => captured!.setSetting('activeTab', 'routing'));
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(storage.getItem(PREV_KEY)).toBeNull();
+  });
+});
+
+describe('setRule', () => {
+  it('SSR のルールの 1 項目だけを変え、SR のルールは変えずに保存する', () => {
+    const storage = createMemoryStorage();
+    render(
+      <StoreProvider storage={storage}>
+        <Capture />
+      </StoreProvider>,
+    );
+    const srBefore = captured!.state.app.settings.sr;
+    act(() => captured!.setRule('ssr', 'keepThreshold', 'xl'));
+    expect(captured!.state.app.settings.ssr).toMatchObject({ keepThreshold: 'xl', policy: 'keepAll', strategy: 'favorFirst' });
+    expect(captured!.state.app.settings.sr).toBe(srBefore);
+
+    // 同じ値なら何もしない（編集として数えない）
+    const revision = captured!.state.revision;
+    act(() => captured!.setRule('ssr', 'keepThreshold', 'xl'));
+    expect(captured!.state.revision).toBe(revision);
+
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    const saved = JSON.parse(storage.getItem(STORAGE_KEY)!);
+    expect(saved.settings.ssr.keepThreshold).toBe('xl');
+    expect(saved.settings.sr.keepThreshold).toBe('large');
   });
 });
 
@@ -324,6 +438,7 @@ describe('別タブでの破損した書き込み', () => {
         state: { ...captured!.state.app, tiers: { top: [5], high: [], mid: [], low: [] } },
         warnings: [],
         preserved: captured!.state.preserved,
+        migrated: false,
       });
     });
     act(() => captured!.confirmImport());

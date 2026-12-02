@@ -29,10 +29,16 @@ function spyStorage(initial: Record<string, string> = {}) {
 
 const stored = JSON.stringify({
   app: 'ba-gift-router',
-  schemaVersion: 1,
+  schemaVersion: 2,
   savedAt: '2026-01-01T00:00:00.000Z',
   tiers: { top: [10000], high: [], mid: [], low: [] },
-  settings: { keepThreshold: 'mid', strategy: 'favorFirst', ssrPolicy: 'keepAll', showUnreleased: false, activeTab: 'tailor' },
+  settings: {
+    sr: { strategy: 'favorFirst', tierSplitBoundary: 'high', keepThreshold: 'mid' },
+    ssr: { strategy: 'favorFirst', tierSplitBoundary: 'high', keepThreshold: 'mid', policy: 'keepAll' },
+    giftSort: 'id',
+    studentSort: 'defaultOrder',
+    activeTab: 'tailor',
+  },
 });
 
 const edited: AppState = { ...defaultState(), tiers: { top: [1], high: [], mid: [], low: [] } };
@@ -55,6 +61,36 @@ describe('loadState', () => {
     expect(result.guard).toEqual(emptyGuard());
     expect(setItem).not.toHaveBeenCalled();
     expect(removeItem).not.toHaveBeenCalled();
+  });
+
+  it('バージョン 1 の保存データは、schemaVersion がなくても移行し、上書き前に :prev へ退避する', () => {
+    const v1 = { tiers: { top: [1] }, settings: { keepThreshold: 'xl', showUnreleased: true } };
+    for (const raw of [v1, { ...v1, schemaVersion: 1 }]) {
+      const { storage, setItem } = spyStorage({ [STORAGE_KEY]: JSON.stringify(raw) });
+      const result = loadState(storage);
+      expect(result.guard).toEqual({ corruptRaw: null, snapshotPrev: true });
+      expect(result.state.settings.sr.keepThreshold).toBe('xl');
+      expect(result.warnings).toEqual([]);
+      expect(setItem).not.toHaveBeenCalled();
+    }
+    expect(loadState(spyStorage({ [STORAGE_KEY]: stored }).storage).guard.snapshotPrev).toBe(false);
+  });
+
+  it('schemaVersion が文字列や小数でも移行したデータとして扱い、上書きの前に元の生データを :prev へ退避する', () => {
+    for (const schemaVersion of ['1', 2.5]) {
+      const raw = JSON.stringify({ schemaVersion, tiers: { top: [1] }, settings: { keepThreshold: 'xl' } });
+      const storage = createMemoryStorage();
+      storage.setItem(STORAGE_KEY, raw);
+      const loaded = loadState(storage);
+      expect(loaded.migrated).toBe(true);
+      expect(loaded.guard).toEqual({ corruptRaw: null, snapshotPrev: true });
+      expect(loaded.state.settings.sr.keepThreshold).toBe('xl');
+
+      const result = guardedSave(storage, loaded.guard, loaded.state, loaded.preserved);
+      expect(result.ok).toBe(true);
+      expect(storage.getItem(PREV_KEY)).toBe(raw);
+      expect(JSON.parse(storage.getItem(STORAGE_KEY)!).schemaVersion).toBe(2);
+    }
   });
 
   it('保存データがなければ既定の状態で、何も書き込まない', () => {
@@ -108,7 +144,7 @@ describe('loadState', () => {
     storage.setItem(STORAGE_KEY, raw);
     const result = loadState(storage);
     expect(result.state.tiers.top).toEqual([1]);
-    expect(result.state.settings.keepThreshold).toBe('xl');
+    expect(result.state.settings.sr.keepThreshold).toBe('xl');
     expect(Object.keys(result.preserved.extraTop).sort()).toEqual(['__proto__', 'constructor', 'toString']);
     expect(Object.keys(result.preserved.extraSettings).sort()).toEqual(['__proto__', 'constructor', 'hasOwnProperty', 'toString']);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
@@ -244,10 +280,16 @@ describe('saveState', () => {
     expect(saveState(storage, defaultState(), defaultPreserved(), new Date('2026-04-01T00:00:00.000Z'))).toBe(true);
     expect(JSON.parse(storage.getItem(STORAGE_KEY)!)).toEqual({
       app: 'ba-gift-router',
-      schemaVersion: 1,
+      schemaVersion: 2,
       savedAt: '2026-04-01T00:00:00.000Z',
       tiers: { top: [], high: [], mid: [], low: [] },
-      settings: { keepThreshold: 'large', strategy: 'favorFirst', ssrPolicy: 'keepAll', showUnreleased: false, activeTab: 'oshi' },
+      settings: {
+        sr: { strategy: 'favorFirst', tierSplitBoundary: 'high', keepThreshold: 'large' },
+        ssr: { strategy: 'favorFirst', tierSplitBoundary: 'high', keepThreshold: 'large', policy: 'keepAll' },
+        giftSort: 'id',
+        studentSort: 'defaultOrder',
+        activeTab: 'oshi',
+      },
     });
   });
 });

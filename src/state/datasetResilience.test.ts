@@ -2,17 +2,24 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Dataset } from '../data/types.ts';
 import { resolveOshi } from '../domain/priority.ts';
+import type { RankedOshi } from '../domain/oshiFavor.ts';
 import { routeGifts } from '../domain/routing.ts';
-import { classifyGifts, type RankedOshi } from '../domain/tailorMade.ts';
+import { classifyRoutes } from '../domain/tailorMade.ts';
 import { fixtureDataset, student } from '../domain/testFixtures.ts';
 import { createMemoryStorage, loadState, saveState, STORAGE_KEY } from './persistence.ts';
 
 const saved = JSON.stringify({
   app: 'ba-gift-router',
-  schemaVersion: 1,
+  schemaVersion: 2,
   savedAt: '2026-01-01T00:00:00.000Z',
   tiers: { top: [1, 2], high: [3], mid: [], low: [4] },
-  settings: { keepThreshold: 'mid', strategy: 'favorFirst', ssrPolicy: 'classify', showUnreleased: false, activeTab: 'routing' },
+  settings: {
+    sr: { strategy: 'favorFirst', tierSplitBoundary: 'high', keepThreshold: 'mid' },
+    ssr: { strategy: 'tierSplit', tierSplitBoundary: 'top', keepThreshold: 'mid', policy: 'classify' },
+    giftSort: 'id',
+    studentSort: 'defaultOrder',
+    activeTab: 'routing',
+  },
 });
 
 /** アプリの描画で行う処理（読み込み → 対応付け → 計算）をまとめて実行する */
@@ -20,10 +27,10 @@ function renderCycle(storage: ReturnType<typeof createMemoryStorage>, dataset: D
   const loaded = loadState(storage);
   const byId = new Map(dataset.students.map((s) => [s.id, s]));
   const resolved = resolveOshi(loaded.state.tiers, byId);
-  const oshi: RankedOshi[] = resolved.filter((r) => r.student).map((r) => ({ student: r.student!, rank: r.rank }));
-  const settings = loaded.state.settings;
-  classifyGifts(dataset.gifts, oshi, dataset.commonFavorTags, settings);
-  const routes = routeGifts(dataset.gifts, oshi, dataset.commonFavorTags, settings);
+  const oshi: RankedOshi[] = resolved.filter((r) => r.student).map((r) => ({ student: r.student!, rank: r.rank, tier: r.tier }));
+  const { sr, ssr } = loaded.state.settings;
+  const routes = routeGifts(dataset.gifts, oshi, dataset.commonFavorTags, { sr, ssr });
+  classifyRoutes(routes, ssr.policy);
   return { loaded, resolved, routes };
 }
 
@@ -69,10 +76,12 @@ describe('データセット更新に対する保存値の耐性', () => {
     const storage = createMemoryStorage();
     storage.setItem(STORAGE_KEY, saved);
     const { loaded } = renderCycle(storage, v2);
-    const edited = { ...loaded.state, settings: { ...loaded.state.settings, keepThreshold: 'xl' as const } };
+    const settings = loaded.state.settings;
+    const edited = { ...loaded.state, settings: { ...settings, sr: { ...settings.sr, keepThreshold: 'xl' as const } } };
     saveState(storage, edited, loaded.preserved);
     const written = JSON.parse(storage.getItem(STORAGE_KEY)!);
     expect(written.tiers).toEqual({ top: [1, 2], high: [3], mid: [], low: [4] });
-    expect(written.settings.keepThreshold).toBe('xl');
+    expect(written.settings.sr.keepThreshold).toBe('xl');
+    expect(written.settings.ssr.keepThreshold).toBe('mid');
   });
 });

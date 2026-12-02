@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fixtureDataset } from '../domain/testFixtures.ts';
-import { DatasetLoadError, loadDataset, validateDataset } from './loadDataset.ts';
+import { DatasetLoadError, fillStudentDefaults, loadDataset, validateDataset } from './loadDataset.ts';
 
 function fakeFetch(routes: Record<string, () => Response>): typeof fetch {
   return (async (input: RequestInfo | URL) => {
@@ -28,8 +28,26 @@ describe('validateDataset', () => {
     ['generatedAt が不正', { ...fixtureDataset, generatedAt: 0 }],
     ['students が空', { ...fixtureDataset, students: [] }],
     ['gifts が空', { ...fixtureDataset, gifts: [] }],
+    ['defaultOrder が数値でない', { ...fixtureDataset, students: [{ ...fixtureDataset.students[0], defaultOrder: '1' }] }],
+    ['sortKey が文字列でない', { ...fixtureDataset, students: [{ ...fixtureDataset.students[0], sortKey: 1 }] }],
   ])('%s なら理由を返す', (_label, value) => {
     expect(validateDataset(value)).not.toBeNull();
+  });
+});
+
+describe('並べ替え用フィールドの補完', () => {
+  it('defaultOrder と sortKey がない古いデータセットも受け付け、ID と表示名の読みで補う', async () => {
+    const old = {
+      ...fixtureDataset,
+      students: fixtureDataset.students.map(({ defaultOrder: _d, sortKey: _s, ...rest }) => ({ ...rest, name: 'シロコ（水着）' })),
+    };
+    expect(validateDataset(old)).toBeNull();
+    const { dataset } = await loadDataset(fakeFetch({ 'dataset.json': () => Response.json(old) }));
+    expect(dataset.students[0]).toMatchObject({ defaultOrder: dataset.students[0]!.id, sortKey: 'しろこ水着' });
+  });
+
+  it('フィールドがそろっていればそのまま使う', () => {
+    expect(fillStudentDefaults(fixtureDataset)).toBe(fixtureDataset);
   });
 });
 

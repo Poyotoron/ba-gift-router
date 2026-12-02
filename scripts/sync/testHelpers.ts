@@ -9,6 +9,7 @@ import type { Logger } from './run.ts';
 export const fixtureStudents = {
   '10000': {
     Id: 10000,
+    DefaultOrder: 0,
     Name: 'アル',
     PathName: 'aru',
     School: 'Gehenna',
@@ -26,6 +27,7 @@ export const fixtureStudents = {
   },
   '10098': {
     Id: 10098,
+    DefaultOrder: 188,
     Name: 'ホシノ（臨戦）',
     PathName: 'hoshino_battle',
     School: 'Abydos',
@@ -36,9 +38,14 @@ export const fixtureStudents = {
     FavorItemUniqueTags: ['Gi', 'GJ'],
     StyleId: 0,
     SearchTags: ['臨戦ホシノ'],
+    FamilyName: '小鳥遊',
+    PersonalName: 'ホシノ',
+    FamilyNameRuby: 'たかなし',
+    PersonalNameRuby: '',
   },
   '10099': {
     Id: 10099,
+    DefaultOrder: 189,
     Name: 'ホシノ（臨戦）',
     PathName: 'hoshino_battle_dealer',
     School: 'Abydos',
@@ -51,7 +58,8 @@ export const fixtureStudents = {
   },
   '20000': {
     Id: 20000,
-    Name: 'テスト未実装',
+    DefaultOrder: 300,
+    Name: 'ミジッソウ',
     PathName: 'unreleased',
     School: 'ETC',
     Club: 'Emptyclub',

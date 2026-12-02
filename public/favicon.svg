@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#12B6F0"/>
+      <stop offset="1" stop-color="#56D4FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="7" fill="url(#bg)"/>
+  <ellipse cx="16" cy="8.2" rx="7.2" ry="2.6" fill="none" stroke="#fff" stroke-width="2.2"/>
+  <path d="M4 19.5h4.5M23.5 19.5H28" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="M16 12.5 23 19.5 16 26.5 9 19.5Z" fill="#fff"/>
+  <path d="M16 12.5v14M9 19.5h14" stroke="#12B6F0" stroke-width="1.6"/>
+  <path d="M25.5 3.5l.7 1.6 1.6.7-1.6.7-.7 1.6-.7-1.6-1.6-.7 1.6-.7z" fill="#fff"/>
+</svg>

@@ -2,9 +2,10 @@
 
 import { useMemo } from 'react';
 import type { Dataset, Student } from '../data/types.ts';
+import type { RankedOshi } from '../domain/oshiFavor.ts';
 import { resolveOshi, type ResolvedOshi } from '../domain/priority.ts';
 import { routeGifts, type RouteResult } from '../domain/routing.ts';
-import { classifyGifts, type RankedOshi, type TailorResult } from '../domain/tailorMade.ts';
+import { classifyRoutes, type TailorResult } from '../domain/tailorMade.ts';
 import type { AppState } from '../state/migrate.ts';
 
 export interface Derived {
@@ -21,18 +22,16 @@ export function useDerived(dataset: Dataset, app: AppState): Derived {
   const studentsById = useMemo(() => new Map(dataset.students.map((s) => [s.id, s])), [dataset]);
   const resolved = useMemo(() => resolveOshi(app.tiers, studentsById), [app.tiers, studentsById]);
   const rankedOshi = useMemo(
-    () => resolved.filter((r) => r.student !== null).map((r) => ({ student: r.student!, rank: r.rank })),
+    () => resolved.filter((r) => r.student !== null).map((r) => ({ student: r.student!, rank: r.rank, tier: r.tier })),
     [resolved],
   );
   const oshiById = useMemo(() => new Map(resolved.map((r) => [r.id, r])), [resolved]);
-  const { keepThreshold, ssrPolicy, strategy } = app.settings;
-  const tailor = useMemo(
-    () => classifyGifts(dataset.gifts, rankedOshi, dataset.commonFavorTags, { keepThreshold, ssrPolicy }),
-    [dataset, rankedOshi, keepThreshold, ssrPolicy],
-  );
+  const { sr, ssr } = app.settings;
+  // 配布先を先に計算し、テイラーメイド仕分けは同じ結果から作る
   const routes = useMemo(
-    () => routeGifts(dataset.gifts, rankedOshi, dataset.commonFavorTags, { keepThreshold, strategy }),
-    [dataset, rankedOshi, keepThreshold, strategy],
+    () => routeGifts(dataset.gifts, rankedOshi, dataset.commonFavorTags, { sr, ssr }),
+    [dataset, rankedOshi, sr, ssr],
   );
+  const tailor = useMemo(() => classifyRoutes(routes, ssr.policy), [routes, ssr.policy]);
   return { studentsById, resolved, rankedOshi, oshiById, tailor, routes };
 }

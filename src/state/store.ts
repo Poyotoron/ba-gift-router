@@ -3,7 +3,7 @@
 import { createContext, createElement, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
 import { findStudent, moveStudent, type Tier } from '../domain/priority.ts';
 import { clearRestoreHash, decodeBackupCode, readRestoreHash } from './backupCode.ts';
-import type { AppState, MigrateResult, Preserved, Settings } from './migrate.ts';
+import type { AppState, MigrateResult, Preserved, RuleKey, Settings } from './migrate.ts';
 import {
   createSaver,
   getBrowserStorage,
@@ -174,6 +174,8 @@ export interface StoreApi {
   dispatch: (action: Action) => void;
   edit: (update: (state: AppState) => AppState) => void;
   setSetting: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
+  /** SR / SSR のルールの 1 項目だけを変える */
+  setRule: <R extends RuleKey, K extends keyof Settings[R]>(rarity: R, key: K, value: Settings[R][K]) => void;
   requestImport: (source: ImportSource, result: MigrateResult) => void;
   confirmImport: () => void;
   cancelImport: () => void;
@@ -257,6 +259,11 @@ export function StoreProvider({
       window,
       (result) => {
         saver.cancel();
+        // 本体の内容は別タブが書き込んだ値に置き換わった。古いバージョンのデータなら、次に上書きする前に
+        // 移行前の生データを :prev へ退避する。現在のバージョンなら退避は不要（別タブが :prev を作った場合も上書きしない）
+        if (guardRef.current) {
+          guardRef.current = { ...guardRef.current, snapshotPrev: result.migrated, corruptRaw: null };
+        }
         dispatch({ type: 'storageSync', result });
       },
       (raw) => {
@@ -297,6 +304,14 @@ export function StoreProvider({
       edit: (update) => dispatch({ type: 'edit', update }),
       setSetting: (key, value) =>
         dispatch({ type: 'edit', update: (s) => (s.settings[key] === value ? s : { ...s, settings: { ...s.settings, [key]: value } }) }),
+      setRule: (rarity, key, value) =>
+        dispatch({
+          type: 'edit',
+          update: (s) =>
+            s.settings[rarity][key] === value
+              ? s
+              : { ...s, settings: { ...s.settings, [rarity]: { ...s.settings[rarity], [key]: value } } },
+        }),
       requestImport: (source, result) => dispatch({ type: 'requestImport', source, result }),
       confirmImport: () => {
         // 外部（JSON・コード・URL）から読み込むときは、上書きの直前に現在の保存データを :prev に退避する

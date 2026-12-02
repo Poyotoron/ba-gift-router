@@ -15,12 +15,24 @@ import { useDerived } from './useDerived.ts';
 const dataset: Dataset = {
   ...fixtureDataset,
   students: [
-    student(1, ['a1'], [], { name: 'アル', school: 'Gehenna', searchKeys: ['アル', 'りくはちま'] }),
-    student(2, ['b1'], [], { name: 'ホシノ', school: 'Abydos', searchKeys: ['ホシノ', 'たかなし'] }),
-    student(3, ['b1'], [], { name: 'ホシノ（水着）', school: 'Abydos', searchKeys: ['ホシノ（水着）', '水着ホシノ'] }),
+    student(1, ['a1'], [], { name: 'アル', school: 'Gehenna', searchKeys: ['アル', 'りくはちま'], defaultOrder: 0, sortKey: 'ある' }),
+    student(2, ['b1'], [], { name: 'ホシノ', school: 'Abydos', searchKeys: ['ホシノ', 'たかなし'], defaultOrder: 5, sortKey: 'ほしの' }),
+    student(3, ['b1'], [], {
+      name: 'ホシノ（水着）',
+      school: 'Abydos',
+      searchKeys: ['ホシノ（水着）', '水着ホシノ'],
+      defaultOrder: 103,
+      sortKey: 'ほしの',
+    }),
     student(4, [], [], { name: 'みらいの生徒', school: 'ETC', released: false, searchKeys: ['みらいの生徒'] }),
+    student(5, [], [], { name: '御坂美琴', school: 'Tokiwadai', searchKeys: ['御坂美琴'], defaultOrder: 159, sortKey: 'みさかみこと' }),
+    student(6, [], [], { name: '初音ミク', school: 'ETC', searchKeys: ['初音ミク'], defaultOrder: 73, sortKey: 'はつねみく' }),
+    student(7, [], [], { name: '佐天涙子', school: 'Sakugawa', searchKeys: ['佐天涙子'], defaultOrder: 161, sortKey: 'さてんるいこ' }),
   ],
 };
+
+/** ピッカーに並ぶ生徒の名前（選択していない生徒だけを使う前提） */
+const tileNames = (scope: ReturnType<typeof within>) => scope.getAllByRole('button').map((b: HTMLElement) => b.textContent);
 
 function OshiTab() {
   const { state } = useStore();
@@ -54,19 +66,59 @@ afterEach(() => {
 describe('推し設定タブ', () => {
   it('読みでの検索、学園フィルタ、未実装の非表示、選択中のみが効く', () => {
     const { picker } = setup();
-    // 未実装の生徒は既定では表示しない
+    // 未実装の生徒は表示せず、「未実装」の表示もない
     expect(picker().queryByRole('button', { name: /みらいの生徒/ })).toBeNull();
+    expect(picker().queryByText('未実装')).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /未実装/ })).toBeNull();
 
     fireEvent.change(picker().getByRole('searchbox'), { target: { value: 'リクハチマ' } });
     expect(picker().getAllByRole('button', { pressed: false }).map((b) => b.textContent)).toEqual(['アル']);
 
     fireEvent.change(picker().getByRole('searchbox'), { target: { value: '' } });
-    fireEvent.change(picker().getByRole('combobox'), { target: { value: 'Abydos' } });
+    fireEvent.change(picker().getByRole('combobox', { name: '学園' }), { target: { value: 'Abydos' } });
     expect(picker().getAllByRole('button').map((b) => b.textContent)).toEqual(['ホシノ', 'ホシノ（水着）']);
 
     fireEvent.click(picker().getByRole('button', { name: 'ホシノ（水着）' }));
     fireEvent.click(picker().getByRole('checkbox', { name: '選択中のみ' }));
     expect(picker().getAllByRole('button').map((b) => b.getAttribute('aria-pressed'))).toEqual(['true']);
+  });
+
+  it('コラボ生徒の学園は「その他」にまとめて絞り込む', () => {
+    const { picker } = setup();
+    const school = picker().getByRole('combobox', { name: '学園' });
+    const options = within(school)
+      .getAllByRole('option')
+      .map((o) => o.textContent);
+    expect(options).toEqual(['すべて', 'アビドス', 'ゲヘナ', 'その他']);
+    fireEvent.change(school, { target: { value: 'ETC' } });
+    expect(tileNames(picker())).toEqual(['初音ミク', '御坂美琴', '佐天涙子']);
+  });
+
+  it('実装順と名前順で並べ替え、選択を保存する', () => {
+    vi.useFakeTimers();
+    const { storage, picker } = setup();
+    expect(tileNames(picker())).toEqual(['アル', 'ホシノ', '初音ミク', 'ホシノ（水着）', '御坂美琴', '佐天涙子']);
+    fireEvent.change(picker().getByRole('combobox', { name: '並び順' }), { target: { value: 'name' } });
+    // 同じ読みのホシノは実装順、御坂美琴は姓の読み（み）の位置
+    expect(tileNames(picker())).toEqual(['アル', '佐天涙子', '初音ミク', 'ホシノ', 'ホシノ（水着）', '御坂美琴']);
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(JSON.parse(storage.getItem(STORAGE_KEY)!).settings.studentSort).toBe('name');
+  });
+
+  it('推しに保存済みの未実装の生徒は、ピッカーに出なくても推しの優先度に残る', () => {
+    const storage = createMemoryStorage();
+    storage.setItem(STORAGE_KEY, JSON.stringify({ schemaVersion: 2, tiers: { top: [4], high: [], mid: [], low: [] } }));
+    render(
+      <StoreProvider storage={storage}>
+        <OshiTab />
+      </StoreProvider>,
+    );
+    const board = within(screen.getByRole('region', { name: '推しの優先度' }));
+    expect(board.getByText('みらいの生徒')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: '生徒を選ぶ' })).queryByRole('button', { name: /みらいの生徒/ })).toBeNull();
+    expect(screen.getByText(/推し 1 人/)).toBeTruthy();
   });
 
   it('追加した推しをボタンとセレクトだけで並べ替え・削除でき、編集後に保存される', () => {

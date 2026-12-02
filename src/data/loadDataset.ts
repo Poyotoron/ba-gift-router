@@ -1,6 +1,7 @@
 // dataset.json の読み込み。version.json の contentHash をクエリに付けてキャッシュを無効化する
 
 import { schaleAssetUrl } from '../assetUrl.ts';
+import { toKanaKey } from './kana.ts';
 import type { Dataset, Gift, Student } from './types.ts';
 
 export class DatasetLoadError extends Error {
@@ -39,8 +40,24 @@ function isStudent(value: unknown): value is Student {
     isStringArray(value.favorTags) &&
     isStringArray(value.favorUniqueTags) &&
     isStringArray(value.searchKeys) &&
-    typeof value.icon === 'string'
+    typeof value.icon === 'string' &&
+    // 古いデータセットにはないため省略を許すが、あるなら型を確かめる
+    (value.defaultOrder === undefined || (typeof value.defaultOrder === 'number' && Number.isFinite(value.defaultOrder))) &&
+    (value.sortKey === undefined || typeof value.sortKey === 'string')
   );
+}
+
+/** 古いデータセットで欠けている並べ替え用のフィールドを補う */
+export function fillStudentDefaults(dataset: Dataset): Dataset {
+  if (dataset.students.every((s) => s.defaultOrder !== undefined && s.sortKey !== undefined)) return dataset;
+  return {
+    ...dataset,
+    students: dataset.students.map((s) => ({
+      ...s,
+      defaultOrder: s.defaultOrder ?? s.id,
+      sortKey: s.sortKey ?? toKanaKey(s.name),
+    })),
+  };
 }
 
 function isGift(value: unknown): value is Gift {
@@ -107,5 +124,5 @@ export async function loadDataset(fetchImpl: typeof fetch = fetch): Promise<{ da
   }
   const problem = validateDataset(json);
   if (problem) throw new DatasetLoadError(problem, false);
-  return { dataset: json as Dataset, contentHash };
+  return { dataset: fillStudentDefaults(json as Dataset), contentHash };
 }

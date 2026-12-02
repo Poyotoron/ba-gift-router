@@ -19,17 +19,46 @@ const toCode = (json: string) => `BAGR1.${btoa(json).replaceAll('+', '-').replac
 
 const sample: AppState = {
   tiers: { top: [10000, 10098], high: [], mid: [20000], low: [] },
-  settings: { keepThreshold: 'xl', strategy: 'priorityFirst', ssrPolicy: 'classify', showUnreleased: true, activeTab: 'routing' },
+  settings: {
+    sr: { strategy: 'tierSplit', tierSplitBoundary: 'top', keepThreshold: 'xl' },
+    ssr: { strategy: 'priorityFirst', tierSplitBoundary: 'high', keepThreshold: 'mid', policy: 'classify' },
+    giftSort: 'assignee',
+    studentSort: 'name',
+    activeTab: 'routing',
+  },
 };
 
+/** バイト列を経由して base64 にする（btoa は Latin-1 の文字しか扱えないため） */
+const utf8Base64 = (json: string) => btoa(String.fromCharCode(...new TextEncoder().encode(json)));
+
 describe('バックアップコード', () => {
-  it('エンコードとデコードで同じ状態に戻る', () => {
+  it('エンコードとデコードで同じ状態に戻り、コードには schemaVersion が入る', () => {
     const code = encodeBackupCode(sample);
     expect(code.startsWith(BACKUP_CODE_PREFIX)).toBe(true);
     expect(code).toMatch(/^BAGR1\.[A-Za-z0-9_-]+$/);
+    const payload = JSON.parse(atob(code.slice(BACKUP_CODE_PREFIX.length).replaceAll('-', '+').replaceAll('_', '/')));
+    expect(payload.schemaVersion).toBe(2);
     const decoded = decodeBackupCode(`  ${code}\n`);
     expect(decoded.ok).toBe(true);
-    if (decoded.ok) expect(decoded.result.state).toEqual(sample);
+    if (decoded.ok) {
+      expect(decoded.result.state).toEqual(sample);
+      expect(decoded.result.warnings).toEqual([]);
+    }
+  });
+
+  it('バージョンを書いていない古いコードは、バージョン 1 の設定として移行する', () => {
+    const legacy = JSON.stringify({
+      tiers: { top: [10000], high: [], mid: [], low: [] },
+      settings: { keepThreshold: 'xl', strategy: 'priorityFirst', ssrPolicy: 'classify', showUnreleased: true, activeTab: 'tailor' },
+    });
+    const decoded = decodeBackupCode(`BAGR1.${utf8Base64(legacy).replace(/=+$/, '')}`);
+    expect(decoded.ok).toBe(true);
+    if (!decoded.ok) return;
+    expect(decoded.result.warnings).toEqual([]);
+    expect(decoded.result.state.settings.sr).toEqual({ strategy: 'priorityFirst', tierSplitBoundary: 'high', keepThreshold: 'xl' });
+    expect(decoded.result.state.settings.ssr).toMatchObject({ keepThreshold: 'xl', policy: 'classify' });
+    expect(decoded.result.state.settings.activeTab).toBe('tailor');
+    expect(decoded.result.preserved.extraSettings).toEqual({});
   });
 
   it('不正なコードは拒否する', () => {
@@ -49,7 +78,7 @@ describe('バックアップコード', () => {
     expect(decoded.ok).toBe(true);
     if (!decoded.ok) return;
     expect(decoded.result.state.tiers.top).toEqual([5]);
-    expect(decoded.result.state.settings.keepThreshold).toBe('mid');
+    expect(decoded.result.state.settings.sr.keepThreshold).toBe('mid');
     expect(Object.keys(decoded.result.preserved.extraSettings).sort()).toEqual(['__proto__', 'constructor', 'toString']);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });

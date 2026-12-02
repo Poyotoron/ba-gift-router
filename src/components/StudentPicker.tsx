@@ -1,7 +1,8 @@
-// 生徒ピッカー: 検索、学園フィルタ、「選択中のみ」切替、クリックで推しの追加・解除
+// 生徒ピッカー: 検索、学園フィルタ、並べ替え、「選択中のみ」切替、クリックで推しの追加・解除
 
 import { useDeferredValue, useMemo, useState } from 'react';
-import { normalizeForSearch, schoolLabel, schoolOrder } from '../data/labels.ts';
+import { normalizeForSearch, schoolGroup, schoolLabel, schoolOrder } from '../data/labels.ts';
+import { sortStudents, STUDENT_SORT_LABELS, type StudentSort } from '../data/studentSort.ts';
 import type { Student } from '../data/types.ts';
 import { addStudent, removeStudent, type Tier } from '../domain/priority.ts';
 import { useStore } from '../state/store.ts';
@@ -13,30 +14,40 @@ interface Props {
   oshiTier: Map<number, Tier>;
 }
 
+const STUDENT_SORTS = Object.keys(STUDENT_SORT_LABELS) as StudentSort[];
+
 export function StudentPicker({ students, oshiTier }: Props) {
-  const { state, edit } = useStore();
-  const showUnreleased = state.app.settings.showUnreleased;
+  const { state, edit, setSetting } = useStore();
+  const studentSort = state.app.settings.studentSort;
   const [query, setQuery] = useState('');
   const [school, setSchool] = useState('');
   const [selectedOnly, setSelectedOnly] = useState(false);
   const deferredQuery = useDeferredValue(query);
 
+  // 日本版で実装済みの生徒だけを並べる（推しに保存済みの ID は推しの優先度の側に残る）
+  const sorted = useMemo(
+    () =>
+      sortStudents(
+        students.filter((s) => s.released),
+        studentSort,
+      ),
+    [students, studentSort],
+  );
   const searchIndex = useMemo(
     () => new Map(students.map((s) => [s.id, s.searchKeys.map(normalizeForSearch).join('\n')])),
     [students],
   );
-  const schools = useMemo(() => schoolOrder(students.map((s) => s.school)), [students]);
+  const schools = useMemo(() => schoolOrder(sorted.map((s) => schoolGroup(s.school))), [sorted]);
 
   const visible = useMemo(() => {
     const q = normalizeForSearch(deferredQuery);
-    return students.filter((s) => {
-      if (!showUnreleased && !s.released && !oshiTier.has(s.id)) return false;
-      if (school && s.school !== school) return false;
+    return sorted.filter((s) => {
+      if (school && schoolGroup(s.school) !== school) return false;
       if (selectedOnly && !oshiTier.has(s.id)) return false;
       if (q && !searchIndex.get(s.id)!.includes(q)) return false;
       return true;
     });
-  }, [students, deferredQuery, school, selectedOnly, showUnreleased, oshiTier, searchIndex]);
+  }, [sorted, deferredQuery, school, selectedOnly, oshiTier, searchIndex]);
 
   const toggle = (id: number) => {
     edit((app) => {
@@ -71,6 +82,16 @@ export function StudentPicker({ students, oshiTier }: Props) {
             ))}
           </select>
         </label>
+        <label className="field">
+          <span className="field__label">並び順</span>
+          <select value={studentSort} onChange={(e) => setSetting('studentSort', e.target.value as StudentSort)}>
+            {STUDENT_SORTS.map((key) => (
+              <option key={key} value={key}>
+                {STUDENT_SORT_LABELS[key]}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="toggle">
           <input type="checkbox" checked={selectedOnly} onChange={(e) => setSelectedOnly(e.target.checked)} />
           <span>選択中のみ</span>
@@ -93,7 +114,6 @@ export function StudentPicker({ students, oshiTier }: Props) {
               >
                 <StudentIcon student={s} size={56} decorative />
                 <span className="student-tile__name">{s.name}</span>
-                {!s.released && <span className="student-tile__note">未実装</span>}
                 {tier && <TierChip tier={tier} />}
               </button>
             </li>

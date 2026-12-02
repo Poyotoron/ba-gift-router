@@ -2,11 +2,10 @@
 // フォーカスはダイアログ内に閉じ込め、閉じたら開く前の要素に戻す
 
 import { useEffect, useRef, type KeyboardEvent } from 'react';
-import { STRATEGY_LABELS } from '../domain/routing.ts';
-import { THRESHOLD_LABELS } from '../domain/tailorMade.ts';
+import { ruleText } from '../domain/routing.ts';
+import { ssrRuleText } from '../domain/tailorMade.ts';
 import { countOshi } from '../state/migrate.ts';
 import { useStore, type ImportSource } from '../state/store.ts';
-import { SSR_POLICY_LABELS } from './SettingsBar.tsx';
 
 const SOURCE_LABELS: Record<ImportSource, string> = {
   file: 'JSON ファイル',
@@ -89,14 +88,10 @@ export function ConfirmImportDialog() {
         <dl className="dialog__preview">
           <dt>推しの人数</dt>
           <dd>{countOshi(next)} 人</dd>
-          <dt>キープのしきい値</dt>
-          <dd>{THRESHOLD_LABELS[next.settings.keepThreshold]}</dd>
-          <dt>配布方針</dt>
-          <dd>{STRATEGY_LABELS[next.settings.strategy]}</dd>
-          <dt>SSR の扱い</dt>
-          <dd>{SSR_POLICY_LABELS[next.settings.ssrPolicy]}</dd>
-          <dt>未実装の生徒</dt>
-          <dd>{next.settings.showUnreleased ? '表示する' : '表示しない'}</dd>
+          <dt>SR の贈り物</dt>
+          <dd>{ruleText(next.settings.sr)}</dd>
+          <dt>SSR の贈り物</dt>
+          <dd>{ssrRuleText(next.settings.ssr)}</dd>
         </dl>
         {warnings.length > 0 && (
           <details className="dialog__warnings">
